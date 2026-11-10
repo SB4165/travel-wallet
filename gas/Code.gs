@@ -20,9 +20,9 @@ function checkToken(t) {
   if (!t) return false;
   if (TOKEN !== PLACEHOLDER) return t === TOKEN;
   const P = PropertiesService.getScriptProperties();
-  const saved = P.getProperty('tw_token');
+  const saved = P.getProperty('TOKEN');
   if (saved) return t === saved;
-  P.setProperty('tw_token', t); // trust on first use
+  P.setProperty('TOKEN', t); // trust on first use
   return true;
 }
 
