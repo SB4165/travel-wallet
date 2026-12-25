@@ -95,7 +95,7 @@ $('#rateDialog').addEventListener('close', () => {
 });
 
 const stale = new Set(['calc', 'pay', 'charge']);
-function refreshMoney() { renderWalletTotals(); ['calc', 'pay', 'charge'].forEach(t => stale.add(t)); renderStale(currentTab); }
+function refreshMoney() { renderWalletTotals(); ['calc', 'pay', 'charge'].forEach(t => stale.add(t)); renderStale(currentTab); idleWork(); }
 function renderStale(tab) {
   if (!stale.has(tab) || typeof renderPay !== 'function') return;
   stale.delete(tab);
@@ -104,13 +104,31 @@ function renderStale(tab) {
   else if (tab === 'charge') { renderCharge(); renderChgForm(); }
 }
 
+// While idle, draw hidden tabs that are out of date and lay each one out once (kept by content-visibility),
+// so the first tap on any tab only has to show it.
+let idleT = 0;
+const WARM = !!(window.CSS && CSS.supports && CSS.supports('content-visibility', 'hidden'));
+const unwarm = t => { const el = $(`.view[data-view="${t}"]`); if (el) delete el.dataset.warm; };
+function idleWork() {
+  if (idleT) return;
+  const ric = window.requestIdleCallback ? cb => requestIdleCallback(cb, { timeout: 2000 }) : cb => setTimeout(cb, 300);
+  idleT = ric(() => {
+    idleT = 0;
+    const t = ['pay', 'charge', 'calc'].find(x => x !== currentTab && stale.has(x));
+    if (t) { renderStale(t); unwarm(t); return idleWork(); }
+    if (currentTab !== 'plan' && plan.data && !$('#planBody .capture')) { renderPlan(); return idleWork(); }
+    const el = WARM && $$('.view[hidden]').find(v => !v.dataset.warm);
+    if (el) { el.dataset.warm = 1; el.classList.add('warm'); void el.offsetHeight; el.classList.remove('warm'); idleWork(); }
+  });
+}
+
 // ---------- tabs ----------
 let currentTab = store.get('tw.tab', 'wallet');
 function showTab(name) {
   currentTab = name; store.set('tw.tab', name);
   $$('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   $$('.view').forEach(v => (v.hidden = v.dataset.view !== name));
-  if (name === 'plan') { if (plan.data && !$('#planBody .capture')) renderPlan(); loadPlan(); }
+  if (name === 'plan') { if (plan.data && !$('#planBody .capture')) renderPlan(); loadPlan(); prepImage(); }
   renderStale(name);
   if (name === 'pay' && typeof renderCashPlan === 'function') renderCashPlan();
   if (name === 'charge' && typeof renderChgForm === 'function') renderChgForm();
@@ -651,10 +669,11 @@ function parseSheet(rows) {
   return { title, days, notes, dayCount: Object.keys(counts).length };
 }
 
-const plan = { data: store.get('tw.plan', null), at: store.get('tw.planAt', 0), mode: ['all', 'day'].includes(store.get('tw.planMode', 'all')) ? store.get('tw.planMode', 'all') : 'all', sel: store.get('tw.planSel', 0), loading: false, err: '' };
+const plan = { data: store.get('tw.plan', null), rows: store.get('tw.planRows', null), edits: [], at: store.get('tw.planAt', 0), mode: ['all', 'day'].includes(store.get('tw.planMode', 'all')) ? store.get('tw.planMode', 'all') : 'all', sel: store.get('tw.planSel', 0), loading: false, err: '' };
 let planTimer;
 
-async function fetchSheet() {
+// raw sheet rows: also kept so the in-app editor opens instantly
+async function fetchRows() {
   let lastErr;
   for (const u of SHEET_URLS) {
     try {
@@ -662,10 +681,34 @@ async function fetchSheet() {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const txt = await res.text();
       if (/^\s*</.test(txt)) throw new Error('시트가 공개되어 있지 않습니다');
-      return parseSheet(parseCSV(txt));
+      return parseCSV(txt);
     } catch (e) { lastErr = e; }
   }
   throw lastErr || new Error('불러오기 실패');
+}
+const cellNorm = v => String(v == null ? '' : v).replace(/\r/g, '').trim();
+// cell edits saved from this app that the sheet export may not show yet
+function overlayEdits(rows) {
+  const now = Date.now();
+  plan.edits = plan.edits.filter(e => now - e.at < 120000 && !(e.done && cellNorm((rows[e.r] || [])[e.c]) === cellNorm(e.v)));
+  plan.edits.forEach(e => { const r = rows[e.r] || (rows[e.r] = []); while (r.length < e.c) r.push(''); r[e.c] = e.v; });
+  return rows;
+}
+function setPlanRows(rows) { // returns true when the schedule changed
+  const d = parseSheet(rows);
+  const changed = JSON.stringify(d) !== JSON.stringify(plan.data);
+  plan.rows = rows; plan.data = d;
+  store.set('tw.planRows', rows); store.set('tw.plan', d);
+  return changed;
+}
+// show cell edits at once (the save to the sheet runs in the background)
+function applyPlanEdits(edits, done) {
+  if (!plan.rows || !edits || !edits.length) return false;
+  const at = Date.now();
+  edits.forEach(e => { plan.edits = plan.edits.filter(x => !(x.r === e.r && x.c === e.c)); plan.edits.push({ r: e.r, c: e.c, v: e.v, at, done: !!done }); });
+  setPlanRows(overlayEdits(plan.rows.map(r => r.slice())));
+  renderPlan();
+  return true;
 }
 
 async function loadPlan(manual = false) {
@@ -673,10 +716,9 @@ async function loadPlan(manual = false) {
   plan.loading = true; $('#planRefresh').classList.add('spin');
   if (!plan.data) renderPlan();
   try {
-    const d = await fetchSheet();
-    const changed = JSON.stringify(d) !== JSON.stringify(plan.data);
-    plan.data = d; plan.at = Date.now(); plan.err = '';
-    store.set('tw.plan', d); store.set('tw.planAt', plan.at);
+    const changed = setPlanRows(overlayEdits(await fetchRows()));
+    plan.at = Date.now(); plan.err = '';
+    store.set('tw.planAt', plan.at);
     if (changed || !$('#planBody .day')) renderPlan(); else renderPlanStatus();
     if (manual) toast(changed ? '일정이 업데이트되었습니다' : '최신 일정입니다');
   } catch (e) {
@@ -761,8 +803,9 @@ function renderPlan() {
       </article>
       ${plan.sel === data.days.length - 1 || data.days.length === 1 ? notesHtml(data) : ''}
     </div>`;
-    const a = chips.querySelector('.chip.active'); if (a) a.scrollIntoView({ inline: 'center', block: 'nearest' });
+    const a = chips.querySelector('.chip.active'); if (a && currentTab === 'plan') a.scrollIntoView({ inline: 'center', block: 'nearest' });
   }
+  if (currentTab === 'plan') prepImage(); else { unwarm('plan'); idleWork(); }
 }
 function setMode(m) { plan.mode = m; store.set('tw.planMode', m); store.set('tw.planSel', plan.sel); renderPlan(); window.scrollTo(0, 0); }
 $$('#view-plan .seg-btn').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
@@ -773,30 +816,32 @@ $('#dayChips').addEventListener('click', e => {
 $('#planRefresh').addEventListener('click', () => loadPlan(true));
 document.addEventListener('visibilitychange', () => { if (!document.hidden && currentTab === 'plan') loadPlan(); });
 
-// ---------- image export ----------
-let h2cP;
-function loadH2C() {
-  if (window.html2canvas) return Promise.resolve();
-  return h2cP || (h2cP = new Promise((ok, no) => {
-    const s = document.createElement('script');
-    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
-    s.onload = ok; s.onerror = () => { h2cP = null; no(new Error('이미지 라이브러리 로드 실패')); };
-    document.head.appendChild(s);
-  }));
+// ---------- image export (drawn straight onto a canvas by planimg.js: no page capture) ----------
+// the image of what is on screen is prepared while idle, so [save] can share it at once
+let img = { key: '', blob: null, name: '' }, imgT = 0;
+const imgKey = () => plan.data ? `${plan.mode}|${plan.sel}|${JSON.stringify(plan.data)}` : '';
+async function buildImage() {
+  const wide = plan.mode === 'all';
+  const d = plan.data.days[plan.sel] || plan.data.days[0];
+  const canvas = drawPlanImage(plan.data, wide ? -1 : plan.sel);
+  const name = wide ? '여행일정_전체.png' : `여행일정_${d.date.replace('/', '-')}${d.alt ? '_' + d.alt.replace(/[\\/:*?"<>|\s]+/g, '') : ''}.png`;
+  const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+  if (!blob) throw new Error('이미지를 만들지 못했습니다');
+  return { blob, name };
+}
+function prepImage() {
+  clearTimeout(imgT);
+  if (currentTab !== 'plan' || !plan.data || !plan.data.days.length || img.key === imgKey()) return;
+  imgT = setTimeout(async () => {
+    const key = imgKey();
+    if (currentTab !== 'plan' || img.key === key) return;
+    try { const r = await buildImage(); if (imgKey() === key) img = { key, ...r }; } catch {}
+  }, 700);
 }
 $('#planSave').addEventListener('click', async () => {
-  const node = $('#capture'); if (!node) return toast('저장할 일정이 없습니다');
-  toast('이미지 만드는 중…');
+  if (!plan.data || !plan.data.days.length) return toast('저장할 일정이 없습니다');
   try {
-    await loadH2C();
-    const wide = plan.mode === 'all';
-    if (wide) node.classList.add('export-wide'); else node.style.width = '440px';
-    const bg = getComputedStyle(document.body).backgroundColor;
-    const canvas = await html2canvas(node, { scale: 2, backgroundColor: bg, useCORS: true, windowWidth: Math.max(node.scrollWidth, 480) });
-    node.classList.remove('export-wide'); node.style.width = '';
-    const d = plan.data.days[plan.sel];
-    const name = wide ? '여행일정_전체.png' : `여행일정_${d.date.replace('/', '-')}${d.alt ? '_' + d.alt.replace(/[\\/:*?"<>|\s]+/g, '') : ''}.png`;
-    const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+    const { blob, name } = img.key === imgKey() ? img : await buildImage();
     const file = new File([blob], name, { type: 'image/png' });
     const touch = matchMedia('(pointer:coarse)').matches;
     if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -808,7 +853,6 @@ $('#planSave').addEventListener('click', async () => {
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     toast('이미지를 저장했습니다');
   } catch (e) {
-    node.classList.remove('export-wide'); node.style.width = '';
     toast('이미지 저장 실패: ' + e.message);
   }
 });
@@ -820,4 +864,5 @@ renderRate(); // marks pay/charge/calc stale; showTab renders only the visible o
 loadRate();
 showTab(currentTab);
 if (currentTab !== 'plan') loadPlan(); // prefetch so the plan is fresh when opened
+document.addEventListener('DOMContentLoaded', idleWork);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
