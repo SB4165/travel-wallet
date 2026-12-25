@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>푸꾸옥 여행지갑</title>
+<title>여행지갑</title>
 <meta name="theme-color" content="#0e8a7e">
 <meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,11 +16,16 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="phrases.css">
 <link rel="stylesheet" href="editor.css">
-<link rel="stylesheet" href="sync.css">
+<link rel="stylesheet" href="trip.css">
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><svg class="brand-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>여행지갑 <span class="brand-sub">VND</span></div>
+  <button class="trip-btn" id="tripBtn" type="button" aria-haspopup="dialog" aria-label="여행 선택·공유">
+    <svg class="brand-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>
+    <span class="trip-name" id="tripName">여행지갑</span><span class="brand-sub" id="tripCur">VND</span>
+    <svg class="trip-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+    <span class="sync-dot" id="syncDot" data-s="off"></span>
+  </button>
   <button class="rate-badge" id="rateBadge" type="button" aria-label="환율 설정">
     <span id="rateText">환율 불러오는 중…</span>
   </button>
@@ -221,6 +226,8 @@
 <script src="phrases.js"></script>
 <script src="editor.js"></script>
 <script src="summary.js"></script>
-<script src="sync.js"></script>
+<script src="config.js"></script>
+<script src="cloud.js"></script>
+<script src="trip.js"></script>
 </body>
 </html>

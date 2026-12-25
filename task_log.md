@@ -47,5 +47,20 @@
 
 ## [2026-11-05 02:20] v7: 공유 지갑 실시간 동기화 (지갑·결제·충전)
 - **Instruction**: 지갑을 다른 사람과 실시간 연동. 사용자 선택: Apps Script 방식(약 5초), 범위 지갑+결제+충전 전부.
-- **Changes**: `gas/Code.gs` 전면 갱신(배포본과 통일: `openById(SHEET_ID)`, TOKEN 상수 또는 TOFU `tw_token` 폴백, `action:'sync'` — ops `wd`(지폐 증감, 0 하한)/`pa`·`pd`/`ca`·`cd`, batch id 중복 제거(최근 200), 버전 `w_ver`, 저장소 ScriptProperties(`w_bills`, `w_p:<id>`, `w_c:<id>`) → 공개 시트 미기록). 신규 `sync.js`(store.set 훅 → 기준 상태 대비 diff 전송, 미확인 batch 재전송, 전송 중 로컬 변경 병합, 5초 폴링/가시성·online 즉시, 지수 백오프, 최초 연결 시 공유로 맞추기/내 것 더하기 선택, 포커스 입력 보존), `sync.css`(지갑 탭 상태 바). `editor.js` 내장 GAS 코드 제거 → `gas/Code.gs` 프리페치 후 복사, 설정 안내(업데이트=새 버전, 동행자는 URL·비밀번호만), ping에 지갑 기능 확인. `index.html`, `sw.js` tw-v8(+sync/gas 캐시), README. app.js 변경 없음.
+- **Changes**: `gas/Code.gs` 전면 갱신(배포본과 통일: `openById(SHEET_ID)`, TOKEN 상수 또는 TOFU 속성 `TOKEN` 폴백(기존 배포본과 같은 키), `action:'sync'` — ops `wd`(지폐 증감, 0 하한)/`pa`·`pd`/`ca`·`cd`, batch id 중복 제거(최근 200), 버전 `w_ver`, 저장소 ScriptProperties(`w_bills`, `w_p:<id>`, `w_c:<id>`) → 공개 시트 미기록). 신규 `sync.js`(store.set 훅 → 기준 상태 대비 diff 전송, 미확인 batch 재전송, 전송 중 로컬 변경 병합, 5초 폴링/가시성·online 즉시, 지수 백오프, 최초 연결 시 공유로 맞추기/내 것 더하기 선택, 포커스 입력 보존), `sync.css`(지갑 탭 상태 바). `editor.js` 내장 GAS 코드 제거 → `gas/Code.gs` 프리페치 후 복사, 설정 안내(업데이트=새 버전, 동행자는 URL·비밀번호만), ping에 지갑 기능 확인. `index.html`, `sw.js` tw-v8(+sync/gas 캐시), README. app.js 변경 없음.
 - **Result & Status**: GAS 단위 테스트(토큰, 빈 상태, ops 적용, batch 중복, 음수 하한, 잘못된 키/id 무시, TOFU) 통과. Playwright 2~4기기(모의 GAS): 업로드/참여, 5초 폴링 반영, 현금 결제 차감·삭제 원복 양쪽 일치, 동시 +1 → 2, 충전 반영, 오프라인 변경 1회만 적용, 새로고침 유지, 선택 대화상자, 비밀번호 오류, 360px 넘침 없음, JS 에러 0, 코드 복사 회귀 통과. **Pending**: 사용자가 Apps Script에 새 코드 붙여넣기 + 새 버전 배포 필요.
+
+## [2026-11-05 02:40] Apps Script 새 코드 붙여넣기 (브라우저 대행, 배포 미완료)
+- **Instruction**: 공유 지갑용 Apps Script 업데이트 대행.
+- **Changes**: PC Chrome으로 '여행지갑 일정 편집' Code.gs를 repo 최신본으로 교체·저장(길이·체크섬 일치). 배포본의 비밀번호 저장 키가 `TOKEN`이라 새 코드도 같은 키로 수정(repo 반영). '새 버전 배포'는 브라우저 응답 멈춤으로 미완료.
+- **Result & Status**: 보류 → Firebase 방식 전환으로 불필요. 일정 편집은 기존 배포 버전으로 계속 동작.
+
+## [2026-12-25 14:00] Firebase 프로젝트 생성 (브라우저 대행)
+- **Instruction**: 누구나 쓰는 앱으로 — 사용자 간 실시간 연동 + 앱 자체 일정. 결정: Firebase, 여행별 통화, 가입 없이 시작 + Google 선택. 이후 "모든 속도 0.1초" → DB를 Realtime Database(싱가포르)로 변경.
+- **Changes**: 프로젝트 `travel-wallet-22f57`(Spark 무료, 애널리틱스 끔) 생성, 웹 앱 `travel-wallet-web` 등록·설정값 확보(약관 동의는 사용자 클릭).
+- **Result & Status**: 남은 콘솔 설정 — 익명·Google 로그인 사용, 승인 도메인 `sb4165.github.io`, RTDB(asia-southeast1) 생성, `database.rules.json` 게시. 브라우저 연결 끊김으로 대기.
+
+## [2026-12-25 14:30] v8: 여행 공유 + 실시간 동기화 (Firebase RTDB, 1-A)
+- **Instruction**: 계획 1-A(서버 + 여행 공유), 모든 속도 0.1초 목표.
+- **Changes**: 신규 `cloud.js`(로컬 우선: 즉시 화면·기기 저장 → 영구 대기열로 백그라운드 전송, 멱등 쓰기 — 지갑은 증감 기록 `wl` 합계·결제/충전과 같은 키로 묶어 중복 원복 방지, 기록은 id별, 미확인 작업 겹쳐 보기로 깜빡임 없음; 여행 생성·전환·이름 변경·나가기(방장 승계)/삭제, 22자 초대 코드 링크 `#j=`·QR·재발급, 익명 + Google 연결(기존 계정이면 여행·방장 권한 이전 후 전환), 로그아웃, 백그라운드 1분 후 연결 해제, 기존 데이터 '푸꾸옥' 여행으로 자동 이전), `trip.js`·`trip.css`(상단 여행 버튼·동기화 점, 여행/초대/참여 시트, 새 버전 안내), `database.rules.json`(멤버만 읽기·쓰기, 초대 코드로만 참여, 방장 전용 작업, 검증), `config.js`(공개 웹 설정값), Firebase SDK 13.5.1은 공식 CDN에서 불러옴(번들은 업로드 검사에서 오탐 → 우회하지 않고 CDN 방식 채택), `vendor/qr.js`. `sw.js` tw-v9 캐시 우선 + 버전 교체 안내, `app.js` 보이는 탭만 렌더·숨은 계산기 강제 레이아웃 제거, `index.html`, `editor.js` 문구 되돌림, `sync.js`/`sync.css` 삭제, README.
+- **Result & Status**: 가짜 RTDB(같은 API·권한 검사)로 4기기 테스트 35/35(2회): 이전·업로드, 초대·참여, 다른 기기 반영 89~100ms(편도 40ms 가정), 탭 반응 0.4ms, 결제 차감·삭제 원복 일치, 동시 +1/+1=2, 오프라인 재시작 후 1회만 반영, 여행 전환 1.7ms, Google 연결·계정 합치기, 나가기·삭제, 로그아웃, 규칙 거부 0, JS 오류 0. 첫 화면 40ms(CPU 4배 느림 104ms), 기존 기능 회귀 통과. **Pending**: 콘솔 남은 설정 후 실서버 검증(실측 지연·규칙 침입 시도), 1-B(여행별 통화), 2단계(앱 자체 일정), 3단계(공개 배포 정리).
