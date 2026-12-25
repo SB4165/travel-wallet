@@ -45,7 +45,7 @@
   </div>
   <div class="ed-wrap" id="cfgWrap" hidden>
     <div class="ed-panel small" role="dialog" aria-modal="true" aria-labelledby="cfgTitle">
-      <header class="ed-head"><button type="button" class="ed-x" data-close aria-label="닫기">✕</button><h3 id="cfgTitle">연결 설정 (일정 편집 · 공유 지갑)</h3></header>
+      <header class="ed-head"><button type="button" class="ed-x" data-close aria-label="닫기">✕</button><h3 id="cfgTitle">일정 편집 설정</h3></header>
       <div class="ed-body">
         <p class="ed-hint">앱에서 일정을 고치려면 구글 시트에 저장용 스크립트를 한 번 설치해야 합니다.</p>
         <ol class="ed-steps">
@@ -54,7 +54,7 @@
           <li>처음: <b>배포 → 새 배포 → 웹 앱</b>, 실행: <b>나</b>, 액세스: <b>모든 사용자</b> → 권한 승인<br>업데이트: <b>배포 → 배포 관리 → ✎ → 버전: 새 버전 → 배포</b> (URL 그대로)</li>
           <li><b>웹 앱 URL</b>을 아래에 붙여넣기 → <b>연결 테스트</b></li>
         </ol>
-        <p class="ed-hint">같이 쓰는 사람은 같은 URL·비밀번호만 입력하면 됩니다(코드 설치 불필요). 이 설정은 지갑 공유에도 쓰입니다.</p>
+        <p class="ed-hint">같이 일정을 고칠 사람은 같은 URL·비밀번호만 입력하면 됩니다(코드 설치 불필요).</p>
         <label class="ed-label">비밀번호(TOKEN)</label>
         <input class="input" id="cfgToken" type="password" autocomplete="off">
         <button type="button" class="btn ghost wide ed-copy" id="cfgCopy">Apps Script 코드 복사</button>
@@ -240,7 +240,7 @@
       const j = await r.json();
       if (!j.ok) throw new Error(j.error || '실패');
       ls.set('tw.gasUrl', c.url); ls.set('tw.gasToken', c.token);
-      status(q('#cfgStatus'), `연결됨 · "${j.name}" (설정 저장됨)${j.wallet ? '' : ' · ⚠ 지갑 공유는 코드 업데이트 필요'}`);
+      status(q('#cfgStatus'), `연결됨 · "${j.name}" (설정 저장됨)`);
     } catch (e) { status(q('#cfgStatus'), '연결 실패: ' + (e.message || e), true); }
   });
 
