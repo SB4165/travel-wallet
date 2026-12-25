@@ -23,9 +23,13 @@ input{font:inherit;color:inherit}
 .rate-badge{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 12px;font-size:12px;color:var(--muted)}
 .rate-badge.manual{border-color:var(--warn);color:var(--warn)}
 
-main{max-width:720px;margin:0 auto;padding:0 16px calc(var(--tabbar-h) + var(--safe-b) + 24px)}
-.view{animation:fade .18s ease}
-@keyframes fade{from{opacity:.4}to{opacity:1}}
+main{position:relative;max-width:720px;margin:0 auto;padding:0 16px calc(var(--tabbar-h) + var(--safe-b) + 24px)}
+/* speed: no tab fade; no double-tap zoom delay; skip layout of off-screen list items */
+html,button,input,a,label,summary,textarea{touch-action:manipulation}
+.pay-item,.ph-item{content-visibility:auto;contain-intrinsic-size:auto 62px}
+#planBody .grid>.day{content-visibility:auto;contain-intrinsic-size:auto 420px}
+/* hidden tabs keep their layout (cheap to show again); .warm lays one out once while idle */
+@supports (content-visibility:hidden){.view[hidden]{display:block!important;content-visibility:hidden;contain-intrinsic-size:0 0;height:0;overflow:hidden}.view[hidden].warm{content-visibility:visible;position:absolute;left:16px;right:16px;top:0;height:auto;overflow:visible;visibility:hidden}}
 
 /* tab bar */
 .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;display:flex;background:var(--card);
@@ -111,8 +115,6 @@ main{max-width:720px;margin:0 auto;padding:0 16px calc(var(--tabbar-h) + var(--s
 .trip-title{font-size:16px;font-weight:800;margin:4px 2px 12px;line-height:1.35}
 .grid{display:grid;grid-template-columns:1fr;gap:12px}
 @media (min-width:640px){.grid{grid-template-columns:1fr 1fr}}
-.export-wide .grid{grid-template-columns:repeat(var(--cols),300px)!important}
-.export-wide{width:max-content;padding:16px}
 
 .day{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
 .day-head{display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--primary-soft)}
