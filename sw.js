@@ -1,7 +1,7 @@
 // App shell: cache-first, so the app opens instantly and works offline. Each release bumps CACHE;
 // the browser installs the new version in the background and the page offers a one-tap reload.
-const CACHE = 'tw-v9';
-const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'phrases.js', 'phrases.css', 'editor.js', 'editor.css', 'summary.js',
+const CACHE = 'tw-v10';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'planimg.js', 'phrases.js', 'phrases.css', 'editor.js', 'editor.css', 'summary.js',
   'config.js', 'cloud.js', 'trip.js', 'trip.css', 'vendor/qr.js', 'gas/Code.gs', 'manifest.webmanifest', 'icon.svg'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
@@ -18,8 +18,8 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const u = new URL(req.url), same = u.origin === location.origin;
-  // pinned libraries (Firebase SDK, html2canvas) are cached; Firebase traffic, sheet & rate APIs stay live
-  if (!same && u.hostname !== 'cdnjs.cloudflare.com' && !(u.hostname === 'www.gstatic.com' && u.pathname.startsWith('/firebasejs/'))) return;
+  // the pinned Firebase SDK is cached; Firebase traffic, sheet & rate APIs stay live
+  if (!same && !(u.hostname === 'www.gstatic.com' && u.pathname.startsWith('/firebasejs/'))) return;
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
     const hit = await c.match(req.mode === 'navigate' ? './' : req, { ignoreSearch: true });
