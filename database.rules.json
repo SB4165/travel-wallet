@@ -1,0 +1,58 @@
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        "trips": {
+          "$tid": {
+            ".validate": "newData.hasChildren(['n', 'c']) && newData.child('n').isString() && newData.child('n').val().length <= 40"
+          }
+        }
+      }
+    },
+    "invites": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && $code.length >= 16 && $code.length <= 40 && (newData.exists() ? newData.parent().parent().child('trips').child(newData.child('t').val()).child('meta').child('owner').val() === auth.uid : root.child('trips').child(data.child('t').val()).child('meta').child('owner').val() === auth.uid)",
+        ".validate": "newData.hasChildren(['t', 'n', 'c']) && newData.child('t').isString() && newData.child('n').isString() && newData.child('n').val().length <= 40 && newData.child('c').isString()"
+      }
+    },
+    "trips": {
+      "$tid": {
+        ".read": "auth != null && data.child('members').child(auth.uid).exists()",
+        ".write": "auth != null && !newData.exists() && data.child('meta').child('owner').val() === auth.uid",
+        "meta": {
+          ".write": "auth != null && (data.exists() ? data.parent().child('members').child(auth.uid).exists() && (newData.child('owner').val() === data.child('owner').val() || data.child('owner').val() === auth.uid) : !data.parent().exists() && newData.child('owner').val() === auth.uid)",
+          ".validate": "newData.hasChildren(['name', 'cur', 'owner', 'inv']) && newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 40 && newData.child('cur').isString() && newData.child('cur').val().length <= 5 && newData.child('owner').isString() && newData.child('inv').isString() && (newData.child('inv').val() === data.child('inv').val() || newData.parent().parent().parent().child('invites').child(newData.child('inv').val()).child('t').val() === $tid)"
+        },
+        "members": {
+          "$uid": {
+            ".write": "auth != null && (auth.uid === $uid ? (!newData.exists() || (data.exists() ? newData.child('k').val() === data.child('k').val() && newData.child('by').val() === data.child('by').val() : newData.child('k').isString() && newData.parent().parent().parent().parent().child('invites').child(newData.child('k').val()).child('t').val() === $tid)) : (!data.exists() ? data.parent().child(auth.uid).exists() && newData.child('by').val() === auth.uid : !newData.exists() && data.parent().parent().child('meta').child('owner').val() === auth.uid))",
+            ".validate": "newData.hasChildren(['n', 't']) && newData.child('n').isString() && newData.child('n').val().length <= 30"
+          }
+        },
+        "wl": {
+          "$k": {
+            ".write": "auth != null && newData.exists() && data.parent().parent().child('members').child(auth.uid).exists()",
+            ".validate": "newData.hasChildren(['d', 't']) && $k.length <= 60",
+            "d": { "$v": { ".validate": "newData.isNumber() && $v.length <= 8" } }
+          }
+        },
+        "pays": {
+          "$id": {
+            ".write": "auth != null && data.parent().parent().child('members').child(auth.uid).exists()",
+            ".validate": "newData.hasChildren(['id', 'amount', 'ts']) && newData.child('id').val() === $id"
+          }
+        },
+        "charges": {
+          "$id": {
+            ".write": "auth != null && data.parent().parent().child('members').child(auth.uid).exists()",
+            ".validate": "newData.hasChildren(['id', 'amount', 'ts']) && newData.child('id').val() === $id"
+          }
+        },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

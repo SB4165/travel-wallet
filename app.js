@@ -94,7 +94,15 @@ $('#rateDialog').addEventListener('close', () => {
   } else if (act === 'refresh') loadRate(true);
 });
 
-function refreshMoney() { renderWalletTotals(); renderCalc(); if (typeof renderPay === 'function') { renderPay(); renderCashPlan(); renderCharge(); renderChgForm(); } }
+const stale = new Set(['calc', 'pay', 'charge']);
+function refreshMoney() { renderWalletTotals(); ['calc', 'pay', 'charge'].forEach(t => stale.add(t)); renderStale(currentTab); }
+function renderStale(tab) {
+  if (!stale.has(tab) || typeof renderPay !== 'function') return;
+  stale.delete(tab);
+  if (tab === 'calc') renderCalc();
+  else if (tab === 'pay') { renderPay(); renderCashPlan(); }
+  else if (tab === 'charge') { renderCharge(); renderChgForm(); }
+}
 
 // ---------- tabs ----------
 let currentTab = store.get('tw.tab', 'wallet');
@@ -102,7 +110,8 @@ function showTab(name) {
   currentTab = name; store.set('tw.tab', name);
   $$('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   $$('.view').forEach(v => (v.hidden = v.dataset.view !== name));
-  if (name === 'plan') loadPlan();
+  if (name === 'plan') { if (plan.data && !$('#planBody .capture')) renderPlan(); loadPlan(); }
+  renderStale(name);
   if (name === 'pay' && typeof renderCashPlan === 'function') renderCashPlan();
   if (name === 'charge' && typeof renderChgForm === 'function') renderChgForm();
   window.scrollTo(0, 0);
@@ -200,7 +209,7 @@ function renderCalc() {
     const eff = disc ? `<span class="eff">(${fmtNum(s.delta)})</span>` : '';
     return `<li><span class="op ${disc ? 'disc' : ''}">${i === 0 && s.op === '+' ? '' : OPS[s.op]}</span><span class="val">${val}${eff}</span></li>`;
   }).join('');
-  $('#tape').scrollTop = 1e6;
+  if (currentTab === 'calc') $('#tape').scrollTop = 1e6;
   const pend = calc.entries.length || calc.op !== '+' ? `<span class="pending">${OPS[calc.op]}</span>` : '';
   const curTxt = calc.cur === '' ? '0' : (calc.cur.includes('.') ? calc.cur.replace(/^(\d+)/, m => (+m).toLocaleString('ko-KR')) : (+calc.cur).toLocaleString('ko-KR'));
   $('#calcCurrent').innerHTML = pend + esc(curTxt) + (calc.op === '%' ? '%' : '');
@@ -807,14 +816,8 @@ $('#planSave').addEventListener('click', async () => {
 // ---------- init ----------
 renderWallet();
 renderSaved();
-renderPay();
-renderCashPlan();
-renderCharge();
-renderChgForm();
-renderCalc();
-renderRate();
+renderRate(); // marks pay/charge/calc stale; showTab renders only the visible one
 loadRate();
-if (plan.data) renderPlan();
 showTab(currentTab);
 if (currentTab !== 'plan') loadPlan(); // prefetch so the plan is fresh when opened
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
