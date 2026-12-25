@@ -74,20 +74,7 @@
   let gasCode = '';
   const prefetchGas = () => loadGasCode().then(t => (gasCode = t)).catch(() => {});
 
-  // ---------- sheet access ----------
-  async function fetchRaw() {
-    let err;
-    for (const u of SHEET_URLS) {
-      try {
-        const r = await fetch(u + '&_=' + Date.now(), { cache: 'no-store' });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        const t = await r.text();
-        if (/^\s*</.test(t)) throw new Error('시트가 공개되어 있지 않습니다');
-        return parseCSV(t);
-      } catch (e) { err = e; }
-    }
-    throw err || new Error('시트를 불러오지 못했습니다');
-  }
+  // ---------- sheet layout ----------
   // locate theme / summary / detail cells per day column (same rules as the viewer)
   function layout(rows) {
     const W = Math.max(...rows.map(r => r.length));
@@ -148,17 +135,29 @@
   const dirty = () => q('#edTheme').value !== orig.theme || q('#edText').value !== orig.detail || (L.sumRow >= 0 && q('#edSum').value !== orig.sum);
   const closeAll = () => { q('#edWrap').hidden = true; q('#cfgWrap').hidden = true; document.body.classList.remove('ed-open'); };
 
+  function openAt(rows, col) {
+    L = layout(rows);
+    idx = Math.max(0, L.cols.indexOf(col == null ? L.cols[0] : col));
+    fill();
+  }
+  // opens at once from the sheet rows already on the phone, then refreshes them in the background
   async function openEditor() {
     if (!cfg().url || !cfg().token) { toast('먼저 편집 설정을 완료하세요'); return openCfg(); }
     q('#edWrap').hidden = false; document.body.classList.add('ed-open');
-    q('#edDays').innerHTML = ''; q('#edText').value = ''; q('#edPreview').innerHTML = '';
-    status(q('#edStatus'), '시트 불러오는 중…');
+    const want = plan.data && plan.data.days[plan.sel] ? plan.data.days[plan.sel].col : null;
+    L = null;
+    if (plan.rows) { try { openAt(plan.rows, want); } catch { L = null; } }
+    if (!L) {
+      q('#edDays').innerHTML = ''; q('#edText').value = ''; q('#edPreview').innerHTML = '';
+      status(q('#edStatus'), '시트 불러오는 중…');
+    }
     try {
-      L = layout(await fetchRaw());
-      const want = plan.data && plan.data.days[plan.sel] ? plan.data.days[plan.sel].col : L.cols[0];
-      idx = Math.max(0, L.cols.indexOf(want));
-      fill();
-    } catch (e) { status(q('#edStatus'), e.message, true); }
+      const shown = L, rows = overlayEdits(await fetchRows());
+      if (setPlanRows(rows)) renderPlan();
+      if (q('#edWrap').hidden) return;
+      if (!shown) return openAt(rows, want);
+      if (L === shown && !dirty() && JSON.stringify(rows) !== JSON.stringify(L.rows)) openAt(rows, L.cols[idx]); // nothing typed yet: show the latest
+    } catch (e) { if (!L) status(q('#edStatus'), e.message, true); }
   }
   async function post(body) {
     const { url, token } = cfg();
@@ -167,25 +166,40 @@
     if (!j.ok) throw new Error(j.error || '저장 실패');
     return j;
   }
+  // the change shows and the editor closes at once; the sheet cells are written in parallel in the background
   async function save() {
     if (!L) return;
-    const j = L.cols[idx], jobs = [];
-    if (q('#edTheme').value !== orig.theme) jobs.push({ row: L.themeRow, oldValue: orig.theme, value: q('#edTheme').value });
-    if (L.sumRow >= 0 && q('#edSum').value !== orig.sum) jobs.push({ row: L.sumRow, oldValue: orig.sum, value: q('#edSum').value });
-    if (L.detailRow >= 0 && q('#edText').value !== orig.detail) jobs.push({ row: L.detailRow, oldValue: orig.detail, value: q('#edText').value });
+    const col = L.cols[idx], jobs = [];
+    const v = { theme: q('#edTheme').value, sum: q('#edSum').value, detail: q('#edText').value };
+    if (v.theme !== orig.theme) jobs.push({ row: L.themeRow, oldValue: orig.theme, value: v.theme });
+    if (L.sumRow >= 0 && v.sum !== orig.sum) jobs.push({ row: L.sumRow, oldValue: orig.sum, value: v.sum });
+    if (L.detailRow >= 0 && v.detail !== orig.detail) jobs.push({ row: L.detailRow, oldValue: orig.detail, value: v.detail });
     if (!jobs.length) return toast('바뀐 내용이 없습니다');
-    const btn = q('#edSave'); btn.disabled = true;
-    status(q('#edStatus'), '저장 중…');
-    try {
-      for (const job of jobs) await post({ gid: SHEET_GID, col: j, ...job });
-      orig.theme = q('#edTheme').value; orig.sum = q('#edSum').value; orig.detail = q('#edText').value;
-      status(q('#edStatus'), '저장했습니다');
+    const edits = jobs.map(job => ({ r: job.row, c: col, v: job.value }));
+    applyPlanEdits(edits, false);
+    closeAll();
+    toast('저장 중… (화면에는 바로 반영됨)');
+    const res = await Promise.allSettled(jobs.map(job => post({ gid: SHEET_GID, col, ...job })));
+    const ok = edits.filter((_, i) => res[i].status === 'fulfilled'), bad = edits.filter((_, i) => res[i].status === 'rejected');
+    plan.edits.forEach(e => { if (ok.some(x => x.r === e.r && x.c === e.c)) e.done = true; });
+    if (!bad.length) {
       toast('구글 시트에 저장했습니다');
-      closeAll();
-      setTimeout(() => loadPlan(true), 1500);
-    } catch (e) {
-      status(q('#edStatus'), e.message, true);
-    } finally { btn.disabled = false; }
+      setTimeout(() => loadPlan(), 2500); // confirm with the sheet
+      return;
+    }
+    // undo what failed on screen, then reopen the editor with the typed text so nothing is lost
+    plan.edits = plan.edits.filter(e => !bad.some(x => x.r === e.r && x.c === e.c));
+    const rows = plan.rows.map(r => r.slice());
+    jobs.forEach((job, i) => { if (res[i].status === 'rejected') (rows[job.row] || (rows[job.row] = []))[col] = job.oldValue; });
+    setPlanRows(overlayEdits(rows)); renderPlan();
+    const err = res.find(r => r.status === 'rejected').reason;
+    while (plan.loading) await new Promise(r => setTimeout(r, 100));
+    await loadPlan(); // latest sheet content (the cell may have been changed by someone else)
+    if (!q('#edWrap').hidden) return toast('저장 실패: ' + (err.message || err));
+    try { openAt(plan.rows, col); } catch { return toast('저장 실패: ' + (err.message || err)); }
+    q('#edTheme').value = v.theme; if (L.sumRow >= 0) q('#edSum').value = v.sum; q('#edText').value = v.detail; preview();
+    q('#edWrap').hidden = false; document.body.classList.add('ed-open');
+    status(q('#edStatus'), `저장 실패: ${err.message || err} — 내용을 확인하고 다시 저장하세요`, true);
   }
   function insert(kind) {
     const ta = q('#edText'), v = ta.value, p = ta.selectionStart ?? v.length;
